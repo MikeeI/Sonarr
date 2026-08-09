@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { useShallow } from 'zustand/react/shallow';
+import fetchJson, { ApiError } from 'Utilities/Fetch/fetchJson';
 import getQueryPath from 'Utilities/Fetch/getQueryPath';
-import fetchJson from 'Utilities/requestAction';
 
 function getDimensions(width: number, height: number) {
   const dimensions = {
@@ -121,7 +121,7 @@ function pingServerAfterTimeout() {
 
     try {
       await fetchJson({
-        url: getQueryPath('/system/status'),
+        path: getQueryPath('/system/status'),
         method: 'GET',
         signal: abortController.signal,
         headers: {
@@ -140,7 +140,7 @@ function pingServerAfterTimeout() {
       abortPingServer = null;
       pingTimeout = null;
 
-      if ((error as { status?: number }).status === 401) {
+      if (error instanceof ApiError && error.statusCode === 401) {
         setAppValue({
           isRestarting: false,
         });
