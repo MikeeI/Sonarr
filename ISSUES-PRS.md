@@ -4,7 +4,7 @@ This file is the sole source of truth for every finding's ID, delivery mode, lif
 Read and update this ledger instead of inferring state from chat history, clone reports, or earlier reviews.
 `FORMAT.md` owns research, drafting, implementation authorization, approval, and publication rules.
 
-Next finding ID: ISSUE-2026-029
+Next finding ID: ISSUE-2026-030
 
 ## Datastore Findings
 
@@ -565,6 +565,73 @@ Preserve abort handling, the five-second retry interval, SignalR ownership, and 
 - Reproduce the current fallback failure with browser console and network evidence.
 - Search Sonarr issues and pull requests for restart polling, Zustand migration, and request-adapter regressions.
 - Identify the narrowest existing frontend or automation coverage for the restart lifecycle.
+
+### ISSUE-2026-029 — frontend modals: series details bypass the shared open-state hook
+
+Status: Hold — upstream currentness, prior-art, and focused UI verification are pending.
+Delivery mode: Undecided.
+Location: Not published.
+Evidence class: Source-proven; current user-visible divergence is not established.
+Internal priority: Low.
+Confidence: High.
+Type: Utility reuse — duplicated modal state ownership.
+Publication target: Undecided.
+
+#### Summary
+
+`SeriesDetails` and `SeriesDetailsSeason` independently declare ten closed-state booleans and paired open and close callbacks.
+The existing `useModalOpenState` hook already owns this state and callback lifecycle for production modal consumers.
+
+#### Evidence
+
+- `frontend/src/Helpers/Hooks/useModalOpenState.ts:3-16` owns a boolean modal state and stable open and close callbacks.
+- `frontend/src/Series/Details/SeriesDetails.tsx:212-219,240-287` declares six matching states and callback pairs.
+- `frontend/src/Series/Details/SeriesDetailsSeason.tsx:135-139,204-234` declares four matching states and callback pairs.
+- The selected declarations and callbacks total 70 nonblank lines.
+- Structural searches confirmed that the selected callbacks only set their corresponding modal state to `true` or `false`.
+- Existing production consumers establish the hook as the repository's shared owner rather than a proposed new abstraction.
+- `frontend/src/Series/Details/SeriesDetails.tsx:264-267` coordinates closing Edit Series before opening Delete Series.
+- That coordinator is intentionally different from the pure callbacks.
+
+#### Shared change pressure
+
+The hook owns the closed initial state and stable open and close callback convention.
+The ten local copies share that reason to change if the frontend's modal-state convention changes.
+
+#### Impact
+
+Two large components maintain ten copies of behavior already owned by a shared hook.
+No current modal behavior divergence, user-visible failure, or performance regression has been reproduced.
+The demonstrated value is reduced maintenance surface, not a correctness or performance fix.
+
+#### Proposed direction
+
+- Replace only the ten proven pure state machines with `useModalOpenState`.
+- Preserve the current callback names to minimize JSX churn.
+- Keep the delete coordinator in `SeriesDetails.tsx:264-267`.
+- Have it call the hook-provided edit-close and delete-open callbacks.
+- Do not apply a repository-wide codemod.
+
+#### Risks and boundaries
+
+Do not rewrite modal callbacks that execute commands, invalidate cached data, block refreshes, or notify parents.
+Keep every hook call unconditional and at component top level.
+Preserve the Edit Series to Delete Series transition order and stable callback identity.
+Reuse the existing hook without adding another abstraction.
+
+#### Verification
+
+- Run `yarn lint`.
+- Run `yarn build` for TypeScript and bundle validation.
+- Smoke-test an ordinary series modal, the Edit Series to Delete Series transition, and one season modal in the browser.
+
+#### Missing publication evidence
+
+- Verify the source locations and behavior against current `upstream/develop`.
+- Search Sonarr's open and closed issues and pull requests for `useModalOpenState`.
+- Include series-detail modal state and related refactors in that search.
+- Inspect relevant history to establish realistic shared change pressure and maintainer preference.
+- Identify the narrowest existing UI or automation path for the modal transitions.
 
 ## Import List Findings
 
