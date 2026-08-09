@@ -14,6 +14,8 @@ The repository contains a .NET 10 backend, versioned REST APIs, background jobs,
 - Sonarr and Radarr share a common history and once had closely related codebases.
   They have since diverged significantly in implementation, architecture, and behavior.
 - The goal is to support upstream with evidence-backed, high-ROI issues and pull requests.
+- `ISSUES-PRS.md` tracks every finding and its user-selected Issue or Pull request delivery mode.
+- `FORMAT.md` owns research, drafting, implementation authorization, approval, and publication rules.
 - High ROI means meaningful user or maintainer value for limited implementation, regression, and review cost.
 - Prioritize small, well-scoped fixes with outsized benefit.
 - Easy performance wins are valuable, but research and contributions MUST NOT be limited to performance.
@@ -21,6 +23,9 @@ The repository contains a .NET 10 backend, versioned REST APIs, background jobs,
 - Apply `skill-maintainer-communication` before external issues, pull requests, reviews, comments, or discussions.
   Search existing work first, follow upstream templates and disclosure rules, and avoid duplicate or low-evidence posts.
 - Apply `skill-git-commit-format` while respecting explicit upstream contribution and commit conventions.
+- Never choose Issue or Pull request mode on the user's behalf.
+- Issue mode is report-only unless the user separately requests implementation.
+- Pull request mode authorizes only the scoped implementation recorded for that finding.
 - Base upstream contribution branches on current `upstream/develop`.
   Keep fork-only documentation, configuration, and personal commits out of upstream pull requests.
 - Reproduce the problem against current upstream, fix the root cause, and run the narrowest conclusive verification.
@@ -39,6 +44,30 @@ Reproduce and verify every transferred fix or optimization independently in the 
 Shared names, namespaces, concepts, or directory structures do not establish compatibility.
 Do not align APIs, types, abstractions, directory structures, or tooling merely to reduce project differences.
 Project-local code, manifests, contracts, requirements, and upstream contribution rules always take precedence.
+
+## Finding and Contribution Ledger
+
+- At the start of every agent session, agents MUST read root `ISSUES-PRS.md` before repository work.
+- `ISSUES-PRS.md` is authoritative for finding IDs, delivery mode, status, evidence, and locations.
+- `FORMAT.md` is authoritative for research, drafting, implementation, approval, and publication.
+- Before adding a finding, search every ledger entry and update an existing matching root cause.
+- New findings MUST use the global `Next finding ID` value and increment it in the same edit.
+- Finding IDs use `ISSUE-YYYY-NNN` and are permanent.
+- Never reuse, renumber, or scope finding IDs by subsystem, status, or session.
+- Update `ISSUES-PRS.md` in the same task whenever a finding, mode, status, evidence, or location changes.
+- Every entry MUST use the detailed field and section contract in `FORMAT.md`.
+- New findings start with `Delivery mode: Undecided.` and `Location: Not published.`.
+- Hold source-only findings until currentness, prior art, impact claims, and abstraction cost are honest.
+- Clone detectors, AST matches, text similarity, and shared names produce candidates only.
+- A DRY entry requires shared change pressure, realistic drift, and a consolidation simpler than synchronization.
+- The user selects Issue or Pull request mode for each finding.
+- Issue mode MUST NOT implement the finding unless the user separately authorizes a fix.
+- Pull request mode MAY implement only the recorded scope after research resolves callers and failure modes.
+- Pull request work MUST verify behavior, commit, push, and reach Ready before external publication.
+- Show the exact issue, comment, or pull request draft before publication.
+- Publish externally only after the user approves the exact draft and target.
+- Record the final external URL in `Location` immediately after publication.
+- Keep `FORMAT.md`, `ISSUES-PRS.md`, and fork-only `AGENTS.md` changes out of upstream pull requests.
 
 ## Architecture & Data Flow
 
@@ -158,6 +187,8 @@ Do not use `distribution/build-package.sh` as an official release path; it is lo
 
 ## Important Files
 
+- `FORMAT.md`: issue, comment, and pull request research, drafting, approval, and publication contract
+- `ISSUES-PRS.md`: permanent finding IDs, delivery modes, detailed evidence, lifecycle status, and locations
 - `src/Sonarr.sln`: Complete backend and test solution
 - `src/Directory.Build.props`: Frameworks, runtime IDs, outputs, analyzers, warnings, and test dependencies
 - `src/Directory.Build.targets`, `src/Targets/`: Shared build, runtime-copy, and multi-RID publishing
