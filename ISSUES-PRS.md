@@ -512,14 +512,14 @@ CustomFormat-only and AutoTagging-only fields must remain outside the shared lis
 
 ### ISSUE-2026-026 — frontend restart: status polling calls the provider-action adapter
 
-Status: Hold — browser restart reproduction and upstream prior-art research are pending.
-Delivery mode: Undecided.
+Status: Hold — browser restart reproduction and focused lifecycle verification are pending.
+Delivery mode: Pull request.
 Location: Not published.
 Evidence class: Source-proven; user-visible restart failure is not reproduced.
 Internal priority: High.
 Confidence: High.
 Type: Frontend correctness — request-boundary mismatch.
-Publication target: Undecided.
+Publication target: New pull request.
 
 #### Summary
 
@@ -534,6 +534,9 @@ Every scheduled status poll throws before sending the intended `/system/status` 
 - `requestAction.js:18-31` expects `provider`, `action`, and `providerData`, none of which the poll supplies.
 - `frontend/src/System/useSystem.ts:10-15` starts the polling loop after a successful manual restart request.
 - `frontend/src/Utilities/Fetch/fetchJson.ts:39-88` owns the typed request and `ApiError` contract used elsewhere.
+- Current upstream `v5-develop` at `818ac70df13c84f0ef41d18e6c45d095b6ea22ae` retains the mismatched adapter call.
+- Fork commit `5e325f251` applies the typed request-boundary fix; `yarn build` completed successfully.
+- Open and closed upstream searches found related restart, SignalR, and `fetchJson` work but no competing implementation.
 
 #### Shared change pressure
 
@@ -562,9 +565,8 @@ Preserve abort handling, the five-second retry interval, SignalR ownership, and 
 
 #### Missing publication evidence
 
-- Reproduce the current fallback failure with browser console and network evidence.
-- Search Sonarr issues and pull requests for restart polling, Zustand migration, and request-adapter regressions.
-- Identify the narrowest existing frontend or automation coverage for the restart lifecycle.
+- Reproduce the fallback failure and recovery with browser console and network evidence.
+- Confirm success, `401`, abort, and retry behavior through the narrowest available frontend or automation path.
 
 ### ISSUE-2026-029 — frontend modals: series details bypass the shared open-state hook
 
@@ -976,14 +978,14 @@ Do not add a user setting, new activity page, client-side history store, or pers
 
 ### ISSUE-2026-024 — test runner: failed test processes are reported as success
 
-Status: Hold — a real failing invocation and upstream prior-art research are pending.
-Delivery mode: Undecided.
+Status: Hold — a passing invocation with the pinned SDK and clean contribution branch are pending.
+Delivery mode: Pull request.
 Location: Not published.
-Evidence class: Source-proven; failure propagation has not been replayed.
+Evidence class: Source-proven; non-zero propagation is observed after the fix.
 Internal priority: High.
 Confidence: High.
 Type: Tooling correctness — masked process failure.
-Publication target: Undecided.
+Publication target: New pull request.
 
 #### Summary
 
@@ -996,6 +998,12 @@ Callers cannot use the wrapper's status to distinguish passing and failing test 
 - `scripts/test.sh:79-84` treats every non-negative status as failure text and exits with `0`.
 - Process exit statuses are non-negative, so the branch that propagates `EXIT_CODE` is unreachable.
 - `AGENTS.md:251-253` explicitly warns that the wrapper can report success after failed tests.
+- Current upstream `v5-develop` at `818ac70df13c84f0ef41d18e6c45d095b6ea22ae` retains the unreachable propagation branch.
+- Fork commit `c3a8fb47a` propagates the captured status; a real `dotnet test` SDK failure exited `155`.
+- Invalid platform, test type, and run type retained exit codes `1`, `2`, and `3`.
+- Open and closed upstream searches found test-script relocation and path fixes but no exit-status fix or competing implementation.
+- Current GitHub test actions invoke `dotnet test` directly rather than this wrapper.
+- The legacy Docker Mono caller omits the required run-mode argument and discards status through later commands.
 
 #### Shared change pressure
 
@@ -1013,8 +1021,8 @@ Emit failure context only for a non-zero status and keep argument validation exi
 
 #### Risks and boundaries
 
-Do not change category filters, logging, coverage settings, platform setup, or test assembly selection here.
-Callers that accidentally relied on the broken zero status will begin receiving the real failure.
+Do not change category filters, logging, coverage settings, platform setup, test assembly selection, or downstream callers here.
+Direct callers that accidentally relied on the broken zero status will begin receiving the real failure.
 
 #### Verification
 
@@ -1024,9 +1032,8 @@ Callers that accidentally relied on the broken zero status will begin receiving 
 
 #### Missing publication evidence
 
-- Replay a genuine failing `dotnet test` process through the wrapper.
-- Search Sonarr issues and pull requests for test-script exit handling.
-- Verify the current script and its callers against `upstream/develop`.
+- Run a normal passing invocation with the pinned .NET SDK `10.0.302` and confirm exit `0`.
+- Prepare a clean contribution branch from current upstream `v5-develop`.
 
 ### ISSUE-2026-025 — test runner: hard-coded assembly list omits Sonarr.Http.Test
 
