@@ -4,7 +4,7 @@ This file is the sole source of truth for every finding's ID, delivery mode, lif
 Read and update this ledger instead of inferring state from chat history, clone reports, or earlier reviews.
 `FORMAT.md` owns research, drafting, implementation authorization, approval, and publication rules.
 
-Next finding ID: ISSUE-2026-024
+Next finding ID: ISSUE-2026-029
 
 ## Datastore Findings
 
@@ -118,6 +118,62 @@ Unknown-type failures, token validation, assembly names, and stored JSON must re
 - Search Sonarr issues and pull requests for converter or specification persistence work.
 - Identify existing persisted fixtures or database coverage for both converter registrations.
 - Compare Radarr only to establish related history, not Sonarr behavior.
+
+### ISSUE-2026-027 — datastore: retry pipeline is rebuilt for every write
+
+Status: Hold — focused allocation measurement and upstream prior-art research are pending.
+Delivery mode: Undecided.
+Location: Not published.
+Evidence class: Source-proven; allocation and runtime impact are not measured.
+Internal priority: Medium.
+Confidence: High.
+Type: Performance — repeated resilience-pipeline construction.
+Publication target: Undecided.
+
+#### Summary
+
+`BasicRepository<TModel>` rebuilds its immutable Polly retry pipeline whenever a write accesses `RetryStrategy`.
+Bulk inserts repeat the builder and strategy construction once for every model.
+
+#### Evidence
+
+- `src/NzbDrone.Core/Datastore/BasicRepository.cs:56-71` defines `RetryStrategy` as a rebuilding property.
+- `BasicRepository.cs:214` accesses the property for every insert.
+- `BasicRepository.cs:223-240` calls the insert path for every model in `InsertMany`.
+- `BasicRepository.cs:414,426` access the property for single-model and multi-model updates.
+- Polly recommends separating pipeline definition from use and reusing the built pipeline:
+  https://www.pollydocs.org/pipelines/
+
+#### Shared change pressure
+
+All repository write paths consume the same immutable SQLite busy-retry policy.
+
+#### Impact
+
+Each write allocates and configures a new builder, retry options, predicate, strategy, and pipeline.
+Allocation count, latency, throughput, and garbage-collection impact have not been measured.
+
+#### Proposed direction
+
+Store the existing unchanged builder result in a `private static readonly ResiliencePipeline` field.
+Keep one pipeline per closed `TModel` and leave every execution call unchanged.
+
+#### Risks and boundaries
+
+The shared pipeline must remain safe for concurrent repository writes.
+Do not move per-operation mutable state into the retry options or introduce a DI registry for this local policy.
+
+#### Verification
+
+- Run the existing `BasicRepositoryFixture` to preserve insert and update behavior.
+- Trace allocations across repeated inserts and confirm one pipeline construction per closed `TModel`.
+- Exercise an SQLite busy failure and confirm retry count, delay policy, jitter, and logging remain unchanged.
+
+#### Missing publication evidence
+
+- Measure representative allocations and runtime before claiming meaningful performance value.
+- Search Sonarr issues and pull requests for Polly pipeline lifetime or repository retry work.
+- Verify the current behavior and focused fixture against `upstream/develop`.
 
 ## Download Client Findings
 
@@ -454,6 +510,62 @@ CustomFormat-only and AutoTagging-only fields must remain outside the shared lis
 - Search Sonarr issues and pull requests for specification-editor consolidation.
 - Identify current focused frontend coverage or a deterministic review path for both hooks.
 
+### ISSUE-2026-026 — frontend restart: status polling calls the provider-action adapter
+
+Status: Hold — browser restart reproduction and upstream prior-art research are pending.
+Delivery mode: Undecided.
+Location: Not published.
+Evidence class: Source-proven; user-visible restart failure is not reproduced.
+Internal priority: High.
+Confidence: High.
+Type: Frontend correctness — request-boundary mismatch.
+Publication target: Undecided.
+
+#### Summary
+
+The restart recovery loop imports `Utilities/requestAction` under the local name `fetchJson`.
+Every scheduled status poll throws before sending the intended `/system/status` request.
+
+#### Evidence
+
+- `frontend/src/App/appStore.ts:3-4` imports `getQueryPath` but aliases `Utilities/requestAction` as `fetchJson`.
+- `appStore.ts:122-149` passes `url`, `method`, `signal`, and headers, then reschedules failures after five seconds.
+- `frontend/src/Utilities/requestAction.js:4-15` calls `Object.keys` on the supplied provider data.
+- `requestAction.js:18-31` expects `provider`, `action`, and `providerData`, none of which the poll supplies.
+- `frontend/src/System/useSystem.ts:10-15` starts the polling loop after a successful manual restart request.
+- `frontend/src/Utilities/Fetch/fetchJson.ts:39-88` owns the typed request and `ApiError` contract used elsewhere.
+
+#### Shared change pressure
+
+Restart status polling has one request boundary, cancellation signal, authentication contract, and retry decision.
+
+#### Impact
+
+The fallback cannot reach the status endpoint because `flattenProviderData(undefined)` throws first.
+SignalR reconnection may mask the failure, and a stuck restart state has not been reproduced in a browser.
+
+#### Proposed direction
+
+Import `Utilities/Fetch/fetchJson`, pass `path: getQueryPath('/system/status')`, and retain the current headers and signal.
+Classify an online unauthorized response through `ApiError.statusCode` instead of the jQuery `status` shape.
+
+#### Risks and boundaries
+
+Changing only the import is incomplete because `url` and `status` belong to the old request contract.
+Preserve abort handling, the five-second retry interval, SignalR ownership, and the existing restart state transitions.
+
+#### Verification
+
+- Trigger a restart that keeps the server unavailable beyond the first five-second poll.
+- Confirm the browser sends `GET <urlBase>/api/v5/system/status` after the server returns.
+- Confirm `isRestarting` clears on success or `401`, abort stops retries, and no synchronous `TypeError` recurs.
+
+#### Missing publication evidence
+
+- Reproduce the current fallback failure with browser console and network evidence.
+- Search Sonarr issues and pull requests for restart polling, Zustand migration, and request-adapter regressions.
+- Identify the narrowest existing frontend or automation coverage for the restart lifecycle.
+
 ## Import List Findings
 
 ### ISSUE-2026-009 — anilist: custom pagination duplicates import-list error policy
@@ -733,6 +845,177 @@ Preserve missing-image behavior and existing settings semantics.
 
 - Search Sonarr issues and pull requests for Discord artwork or embed refactoring.
 - Identify existing notification coverage or a focused payload review path.
+
+## Command Findings
+
+### ISSUE-2026-028 — commands: completed task messages leave the API after five minutes
+
+Status: Hold — UI reproduction, payload measurement, and delivery-mode selection are pending.
+Delivery mode: Undecided.
+Location: Not published.
+Evidence class: Source-proven; user impact is reported upstream but not independently reproduced.
+Internal priority: Medium.
+Confidence: High.
+Type: UX lifecycle — short-lived completed-command visibility.
+Publication target: Existing issue comment.
+
+#### Summary
+
+Completed commands leave the in-memory queue and `/command` response after five minutes.
+Users can therefore lose existing task progress messages before they inspect a completed manual search or task.
+
+#### Evidence
+
+- `src/NzbDrone.Core/Messaging/Commands/CommandQueueManager.cs:235-246` removes commands older than five minutes.
+- `src/NzbDrone.Core/Jobs/TaskManager.cs:76-80` runs `MessagingCleanupCommand` every five minutes.
+- `src/Sonarr.Api.V5/Commands/CommandController.cs:79-87` serves the current in-memory queue through `/command`.
+- `frontend/src/Commands/useCommands.ts:17-27` refetches that response every five minutes.
+- `src/NzbDrone.Core/Messaging/Commands/CommandRepository.cs:25-30` retains persisted commands for one day.
+- Sonarr issue #8523 reports disappearing task context and records a maintainer suggestion of 20–30 minutes:
+  https://github.com/Sonarr/Sonarr/issues/8523
+
+#### Shared change pressure
+
+Command cleanup, API visibility, and frontend task messages consume one completed-command retention decision.
+
+#### Impact
+
+Existing command messages become unreachable through `/command` after the in-memory cleanup.
+Longer retention does not create missing search rejection details or permanent task history.
+
+#### Proposed direction
+
+Define an owner-local `CompletedCommandRetention` of 20 minutes in `CommandQueueManager`.
+Use it only for in-memory cleanup and leave the one-day database retention unchanged.
+
+#### Risks and boundaries
+
+Busy installations will retain more command bodies and exception strings and return larger `/command` payloads.
+Do not add a user setting, new activity page, client-side history store, or persistence migration in this change.
+
+#### Verification
+
+- Update the existing `CommandQueueManagerFixture` for the intentional retention contract change.
+- Retain a 10-minute-old completed command and remove one older than 20 minutes after `CleanCommands`.
+- Measure command count and `/command` payload size on a busy instance before considering a longer window.
+
+#### Missing publication evidence
+
+- Reproduce message visibility before and after the five-minute cleanup in the current UI.
+- Measure representative in-memory command counts and API payload growth.
+- Complete prior-art research and confirm whether issue #8523 is the canonical target for this evidence.
+
+## Tooling Findings
+
+### ISSUE-2026-024 — test runner: failed test processes are reported as success
+
+Status: Hold — a real failing invocation and upstream prior-art research are pending.
+Delivery mode: Undecided.
+Location: Not published.
+Evidence class: Source-proven; failure propagation has not been replayed.
+Internal priority: High.
+Confidence: High.
+Type: Tooling correctness — masked process failure.
+Publication target: Undecided.
+
+#### Summary
+
+`scripts/test.sh` converts every `dotnet test` result into a successful process exit.
+Callers cannot use the wrapper's status to distinguish passing and failing test runs.
+
+#### Evidence
+
+- `scripts/test.sh:68-73` captures the `dotnet test` exit status in both supported run modes.
+- `scripts/test.sh:79-84` treats every non-negative status as failure text and exits with `0`.
+- Process exit statuses are non-negative, so the branch that propagates `EXIT_CODE` is unreachable.
+- `AGENTS.md:251-253` explicitly warns that the wrapper can report success after failed tests.
+
+#### Shared change pressure
+
+Unit, integration, automation, and coverage modes expose one wrapper-level pass-or-fail contract.
+
+#### Impact
+
+Every actual test-runner failure is masked from shells and automation that trust the wrapper exit status.
+The current success path also prints the misleading message `Failed tests: 0`.
+
+#### Proposed direction
+
+Return the captured `EXIT_CODE` directly after either `dotnet test` invocation.
+Emit failure context only for a non-zero status and keep argument validation exit codes unchanged.
+
+#### Risks and boundaries
+
+Do not change category filters, logging, coverage settings, platform setup, or test assembly selection here.
+Callers that accidentally relied on the broken zero status will begin receiving the real failure.
+
+#### Verification
+
+- Invoke the repository script with a deliberately invalid test directory and confirm a non-zero exit.
+- Run the normal Unit mode and confirm a passing run exits `0`.
+- Confirm invalid platform, test type, and run type retain exit codes `1`, `2`, and `3`.
+
+#### Missing publication evidence
+
+- Replay a genuine failing `dotnet test` process through the wrapper.
+- Search Sonarr issues and pull requests for test-script exit handling.
+- Verify the current script and its callers against `upstream/develop`.
+
+### ISSUE-2026-025 — test runner: hard-coded assembly list omits Sonarr.Http.Test
+
+Status: Hold — built-artifact discovery and cross-platform shell verification are pending.
+Delivery mode: Undecided.
+Location: Not published.
+Evidence class: Source-proven; skipped fixture execution has not been observed in runner output.
+Internal priority: High.
+Confidence: High.
+Type: Tooling coverage — incomplete test assembly discovery.
+Publication target: Undecided.
+
+#### Summary
+
+`scripts/test.sh` maintains a manual assembly list even though it defines an unused `*Test.dll` pattern.
+The list omits the live `Sonarr.Http.Test` project and requires another edit for every future test assembly.
+
+#### Evidence
+
+- `scripts/test.sh:6-8` defines `TEST_PATTERN` but separately hard-codes ten assemblies.
+- `scripts/test.sh:62-66` builds the runner arguments only from that hard-coded list.
+- `src/Sonarr.Http.Test/Sonarr.Http.Test.csproj:1-8` defines the omitted test project.
+- `src/Sonarr.Http.Test/Frontend/Mappers/BackupFileMapperFixture.cs` contains a live fixture.
+- `src/Sonarr.Http.Test/Frontend/Mappers/StaticResourceMapperBaseFixture.cs` contains another live fixture.
+- `AGENTS.md:251-253` explicitly records that the assembly list omits `Sonarr.Http.Test.dll`.
+
+#### Shared change pressure
+
+Every built test project has one reason to be discovered by the repository-owned test wrapper.
+
+#### Impact
+
+Wrapper runs cannot execute the two `Sonarr.Http.Test` fixtures because their assembly is never passed to `dotnet test`.
+Future test projects can repeat the omission until the manual list is updated.
+
+#### Proposed direction
+
+Expand the existing `*Test.dll` pattern into a Bash array after `TEST_DIR` normalization.
+Use `nullglob`, fail clearly when no assemblies match, and pass the array to the existing runner command.
+
+#### Risks and boundaries
+
+Confirm that no helper assembly uses the `*Test.dll` suffix and that .NET 10 accepts the expanded DLL set.
+Preserve platform filters, category filters, coverage settings, and deterministic argument handling.
+
+#### Verification
+
+- Build `_tests`, run Unit mode, and confirm `Sonarr.Http.Test.dll` appears in the actual runner invocation.
+- Run `BackupFileMapperFixture` or `StaticResourceMapperBaseFixture` through the resulting wrapper path.
+- Exercise an empty test directory and confirm the script fails before invoking `dotnet test`.
+
+#### Missing publication evidence
+
+- Inspect the complete built `_tests` assembly set on Linux, macOS, and Windows.
+- Verify multiple-DLL `dotnet test` behavior with the pinned .NET 10 SDK.
+- Search Sonarr issues and pull requests for wildcard test discovery and `Sonarr.Http.Test` coverage.
 
 ## Performance Findings
 
