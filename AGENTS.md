@@ -6,8 +6,39 @@ Sonarr is a self-hosted PVR for TV series.
 It discovers releases through Usenet and BitTorrent indexers, sends them to download clients, and imports completed media.
 It can rename files and replace them when better releases are available.
 The repository contains a .NET 10 backend, versioned REST APIs, background jobs, and a React/TypeScript UI.
-It is a fork used to contribute to upstream open source Sonarr.
-Use high-ROI effort on upstream-relevant PRs and issues, especially performance work, while keeping contribution choices broad when impact warrants it.
+
+## Fork & Upstream Contribution Intent
+
+- Official upstream: [Sonarr/Sonarr](https://github.com/Sonarr/Sonarr).
+- This checkout is the [MikeeI/Sonarr](https://github.com/MikeeI/Sonarr) fork, not an independently owned product.
+- Sonarr and Radarr share a common history and once had closely related codebases.
+  They have since diverged significantly in implementation, architecture, and behavior.
+- The goal is to support upstream with evidence-backed, high-ROI issues and pull requests.
+- High ROI means meaningful user or maintainer value for limited implementation, regression, and review cost.
+- Prioritize small, well-scoped fixes with outsized benefit.
+- Easy performance wins are valuable, but research and contributions MUST NOT be limited to performance.
+- Also consider correctness, reliability, cross-platform behavior, build and test tooling, maintainability, APIs, and UI.
+- Apply `skill-maintainer-communication` before external issues, pull requests, reviews, comments, or discussions.
+  Search existing work first, follow upstream templates and disclosure rules, and avoid duplicate or low-evidence posts.
+- Apply `skill-git-commit-format` while respecting explicit upstream contribution and commit conventions.
+- Base upstream contribution branches on current `upstream/develop`.
+  Keep fork-only documentation, configuration, and personal commits out of upstream pull requests.
+- Reproduce the problem against current upstream, fix the root cause, and run the narrowest conclusive verification.
+- Publish one coherent change per pull request with concise evidence, impact, boundaries, and observed results.
+- Avoid speculative churn, broad cleanup, benchmark-free performance claims, and generic AI-generated submissions.
+
+### Relationship to the sibling project
+
+Sonarr and Radarr share historical lineage, so the sibling repository is useful for implementation and regression research.
+Search its code, history, issues, and pull requests when investigating related behavior.
+Treat sibling-project findings as research leads, not as compatible patches or proof of target behavior.
+Before transferring a change, compare the target project's architecture, callers, and data model.
+Also compare persistence, dependencies, error semantics, lifecycle, and tests.
+Adapt the solution to the target project's current ownership boundaries and conventions.
+Reproduce and verify every transferred fix or optimization independently in the target repository.
+Shared names, namespaces, concepts, or directory structures do not establish compatibility.
+Do not align APIs, types, abstractions, directory structures, or tooling merely to reduce project differences.
+Project-local code, manifests, contracts, requirements, and upstream contribution rules always take precedence.
 
 ## Architecture & Data Flow
 
