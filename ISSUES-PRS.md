@@ -4,7 +4,7 @@ This file is the sole source of truth for every finding's ID, delivery mode, lif
 Read and update this ledger instead of inferring state from chat history, clone reports, or earlier reviews.
 `FORMAT.md` owns research, drafting, implementation authorization, approval, and publication rules.
 
-Next finding ID: ISSUE-2026-014
+Next finding ID: ISSUE-2026-024
 
 ## Datastore Findings
 
@@ -733,3 +733,550 @@ Preserve missing-image behavior and existing settings semantics.
 
 - Search Sonarr issues and pull requests for Discord artwork or embed refactoring.
 - Identify existing notification coverage or a focused payload review path.
+
+## Performance Findings
+
+### ISSUE-2026-014 — frontend series: single-item hooks rebuild the full series index
+
+Status: Hold — representative render and allocation measurements are pending.
+Delivery mode: Undecided.
+Location: Not published.
+Evidence class: Source-proven; performance impact is not measured.
+Internal priority: High.
+Confidence: High.
+Type: Performance — repeated indexing.
+Publication target: Undecided.
+
+#### Summary
+
+Each `useSeries` hook instance builds and retains a complete ID map for the same React Query series snapshot.
+Row-level `useSingleSeries` consumers therefore duplicate work and memory instead of sharing one index.
+
+#### Evidence
+
+- `frontend/src/Series/useSeries.ts:610-616` builds `new Map` from every series inside hook-local `useMemo`.
+- `frontend/src/Series/useSeries.ts:665-674` calls `useSeries` for each `useSingleSeries` consumer.
+- Series index rows, queue rows, and calendar events call `useSingleSeries` per rendered item.
+- The series index uses virtualization, which bounds mounted consumers but does not remove the duplicate maps.
+
+#### Shared change pressure
+
+Every single-series lookup consumes the same `/series` snapshot and has one reason to share its ID index.
+
+#### Impact
+
+Render-time CPU and retained map memory scale with mounted consumers multiplied by library size.
+Representative latency, allocation, and heap impact have not been measured.
+
+#### Proposed direction
+
+Move map creation to one reference-memoized selector owned by the series query data.
+Replace the shared map when React Query supplies a new data reference.
+
+#### Risks and boundaries
+
+Do not introduce a new global store or an unbounded multi-version cache.
+Preserve React Query freshness, structural sharing, and the current empty-data behavior.
+
+#### Verification
+
+- Measure render duration and retained heap for a large library before and after the change.
+- Exercise series index, queue, calendar, and series-detail consumers after a query refresh.
+- Confirm every consumer observes updated series objects after cache mutation or invalidation.
+
+#### Missing publication evidence
+
+- Benchmark representative large-library rendering and retained allocations.
+- Search Sonarr issues and pull requests for current series-hook or frontend normalization work.
+- Verify the finding against current `upstream/develop`.
+
+### ISSUE-2026-015 — import lists: sync repeatedly scans stable ID collections
+
+Status: Hold — representative import-list benchmarks and upstream prior-art are pending.
+Delivery mode: Undecided.
+Location: Not published.
+Evidence class: Source-proven; performance impact is not measured.
+Internal priority: High.
+Confidence: High.
+Type: Performance — repeated linear joins.
+Publication target: Undecided.
+
+#### Summary
+
+Import-list processing repeatedly scans definitions, exclusions, existing series, and the growing add queue by stable IDs.
+Library cleanup also scans every stored list item for every library series.
+
+#### Evidence
+
+- `src/NzbDrone.Core/ImportLists/ImportListSyncService.cs:146` scans import-list definitions per item.
+- `ImportListSyncService.cs:220` scans every exclusion per item.
+- `ImportListSyncService.cs:229` reverse-scans the full series-to-TVDB dictionary per item.
+- `ImportListSyncService.cs:240` scans the growing `seriesToAdd` list per item.
+- `ImportListSyncService.cs:372-379` materializes matching list items for every library series.
+
+#### Shared change pressure
+
+These joins all consume stable identifiers already available before their processing loops begin.
+
+#### Impact
+
+CPU and temporary allocations grow superlinearly with list size, library size, and queued additions.
+Representative sync duration and allocation impact have not been measured.
+
+#### Proposed direction
+
+Build dictionaries and hash sets for definitions, exclusions, and existing series once per sync.
+Keep the ordered `seriesToAdd` list and add a separate TVDB-ID lookup for pending additions.
+
+#### Risks and boundaries
+
+Preserve list order, duplicate handling, tag merging, exclusion behavior, and existing-series precedence.
+Do not replace provider-specific mapping or network lookups with a generic import-list framework.
+
+#### Verification
+
+- Measure sync duration and allocations with large list and library snapshots.
+- Compare added, skipped, excluded, tagged, and unmonitored series before and after indexing.
+- Confirm duplicate list entries retain their current tag-merging and insertion order.
+
+#### Missing publication evidence
+
+- Benchmark realistic large import lists and libraries.
+- Search Sonarr issues and pull requests for import-list sync performance work.
+- Verify current behavior and line locations against `upstream/develop`.
+
+### ISSUE-2026-016 — media cleanup: file and episode lists scan each other
+
+Status: Hold — scan benchmarks and focused lifecycle verification are pending.
+Delivery mode: Undecided.
+Location: Not published.
+Evidence class: Source-proven; performance impact is not measured.
+Internal priority: High.
+Confidence: High.
+Type: Performance — reciprocal linear membership checks.
+Publication target: Undecided.
+
+#### Summary
+
+Media-file cleanup checks every file against all episodes and every episode against all files.
+It also updates each episode whose file ID is missing through an individual repository call.
+
+#### Evidence
+
+- `src/NzbDrone.Core/MediaFiles/MediaFileTableCleanupService.cs:52` scans episodes for every series file.
+- `MediaFileTableCleanupService.cs:74-81` scans series files for every episode and updates matches individually.
+- `src/NzbDrone.Core/MediaFiles/DiskScanService.cs:134` invokes cleanup during each series disk scan.
+- `src/NzbDrone.Core/Tv/EpisodeService.cs:172-174,200-203` exposes equivalent single and batch update paths.
+
+#### Shared change pressure
+
+File-assignment validity is one ID-membership decision over the two snapshots loaded at the start of cleanup.
+
+#### Impact
+
+Membership work is proportional to episodes multiplied by files and repeats during series scans.
+Scan latency, comparison counts, and database-write savings have not been measured.
+
+#### Proposed direction
+
+Build hash sets for assigned and present episode-file IDs before both loops.
+Collect episodes requiring the existing update and submit them through the batch update path.
+
+#### Risks and boundaries
+
+Keep media-file deletion events, delete reasons, missing-file handling, and episode detachment semantics unchanged.
+Do not batch or bypass the deletion lifecycle itself.
+
+#### Verification
+
+- Measure cleanup time for a series with many episodes and files.
+- Compare deleted files, delete reasons, and final episode-file links.
+- Confirm missing-file and no-linked-episode events still execute in the same order.
+
+#### Missing publication evidence
+
+- Benchmark representative large-series disk scans.
+- Identify existing focused coverage for media-file cleanup and episode detachment.
+- Search upstream issues and pull requests for scan or cleanup performance work.
+
+### ISSUE-2026-017 — calendar: each episode linearly scans all loaded series
+
+Status: Hold — endpoint benchmarks and upstream prior-art are pending.
+Delivery mode: Undecided.
+Location: Not published.
+Evidence class: Source-proven; performance impact is not measured.
+Internal priority: High.
+Confidence: High.
+Type: Performance — repeated linear lookup.
+Publication target: Undecided.
+
+#### Summary
+
+Calendar endpoints load all series and use `SingleOrDefault` over that list for each episode in the requested window.
+The same join shape exists in JSON and feed paths across V3 and V5.
+
+#### Evidence
+
+- `src/Sonarr.Api.V5/Calendar/CalendarController.cs:37-50` loads all series and scans them per episode.
+- `src/Sonarr.Api.V5/Calendar/CalendarFeedController.cs:41-55` repeats the same lookup.
+- `src/Sonarr.Api.V3/Calendar/CalendarController.cs:38-49` contains the V3 JSON equivalent.
+- `src/Sonarr.Api.V3/Calendar/CalendarFeedController.cs:42-54` contains the V3 feed equivalent.
+- `frontend/src/Calendar/useCalendar.ts:127-140` reaches the V5 JSON endpoint from the calendar UI.
+
+#### Shared change pressure
+
+All four endpoints join episodes to the same already-loaded series snapshot by `SeriesId`.
+
+#### Impact
+
+Lookup CPU grows with episodes in the window multiplied by total library series.
+Endpoint latency and allocation impact have not been measured.
+
+#### Proposed direction
+
+Create one ID dictionary from the existing `allSeries` snapshot in each endpoint.
+Replace only the per-episode lookup and leave the database query and response flow unchanged.
+
+#### Risks and boundaries
+
+Preserve tag filtering, missing-series skips, episode ordering, feed fields, and API-version contracts.
+Do not introduce a new batch query or shared cross-version controller abstraction for this fix.
+
+#### Verification
+
+- Measure JSON and ICS endpoint duration with a large library and wide calendar window.
+- Compare response models, ordering, tag filters, and subresources semantically.
+- Confirm missing series continue to be skipped.
+
+#### Missing publication evidence
+
+- Benchmark representative calendar requests.
+- Search Sonarr issues and pull requests for calendar performance or lookup work.
+- Verify all four paths against current `upstream/develop`.
+
+### ISSUE-2026-018 — frontend episode files: context consumers repeat full-array lookup
+
+Status: Hold — render and allocation measurements are pending.
+Delivery mode: Undecided.
+Location: Not published.
+Evidence class: Source-proven; performance impact is not measured.
+Internal priority: High.
+Confidence: High.
+Type: Performance — repeated context lookup.
+Publication target: Undecided.
+
+#### Summary
+
+`EpisodeFileProvider` exposes only an array, so each `useEpisodeFile` consumer scans every file by ID.
+Series, calendar, Wanted, and episode-detail views can repeat the same lookup across rows and cells.
+
+#### Evidence
+
+- `frontend/src/EpisodeFile/EpisodeFileProvider.tsx:10-24` stores the file array directly in context.
+- `EpisodeFileProvider.tsx:27-36` runs `find` over the array for every hook consumer.
+- `frontend/src/Series/Details/SeriesDetailsProvider.tsx:10-16` loads every file for the series into that context.
+- `frontend/src/Series/Details/EpisodeRow.tsx:94` performs one row-level lookup.
+- Status, quality, language, media-info, summary, and calendar components also consume `useEpisodeFile`.
+
+#### Shared change pressure
+
+All consumers resolve IDs against one provider-owned episode-file snapshot.
+
+#### Impact
+
+Render-time lookup work scales with consumers multiplied by files in the provider snapshot.
+Representative rendering and allocation impact have not been measured.
+
+#### Proposed direction
+
+Let the provider expose a memoized value containing the ordered items and one ID map.
+Make `SeriesDetailsProvider` compose `EpisodeFileProvider` instead of writing the context directly.
+
+#### Risks and boundaries
+
+Keep fetching, query invalidation, item order, and provider filters unchanged.
+Do not combine this change with normalization of unrelated episode or queue queries.
+
+#### Verification
+
+- Measure render duration in series, calendar, and Wanted views with many episode files.
+- Confirm file details update after query refresh and deletion.
+- Inspect provider and consumer render counts to avoid an unstable context value.
+
+#### Missing publication evidence
+
+- Benchmark representative file-heavy views.
+- Search Sonarr issues and pull requests for episode-file context or frontend normalization work.
+- Identify the narrowest existing UI verification path.
+
+### ISSUE-2026-019 — queue: bulk removal rebuilds pending state for every ID
+
+Status: Hold — request benchmarks and exact error-contract verification are pending.
+Delivery mode: Undecided.
+Location: Not published.
+Evidence class: Source-proven; performance impact is not measured.
+Internal priority: High.
+Confidence: High.
+Type: Performance — repeated queue reconstruction.
+Publication target: Undecided.
+
+#### Summary
+
+Queue bulk removal resolves each requested ID through a fresh pending-queue reconstruction.
+Tracked-download fallback also performs a linear queue lookup per ID before any removal begins.
+
+#### Evidence
+
+- `src/Sonarr.Api.V5/Queue/QueueController.cs:94-118` resolves all IDs before executing removals.
+- `src/NzbDrone.Core/Download/Pending/PendingReleaseService.cs:194-226` maps, groups, and sorts the pending queue.
+- `PendingReleaseService.cs:270-272` rebuilds that queue for each `FindPendingQueueItem` call.
+- `src/NzbDrone.Core/Queue/QueueService.cs:36-39` scans the tracked queue by ID.
+- `QueueController.cs:120-128` starts mutation only after the lookup loop completes.
+
+#### Shared change pressure
+
+Bulk removal resolves many IDs against one stable pre-mutation pending and tracked snapshot.
+
+#### Impact
+
+Request CPU and temporary allocations multiply with selected IDs and queue size.
+Bulk-removal latency has not been measured.
+
+#### Proposed direction
+
+Build pending and tracked ID dictionaries once before the collection loop.
+Keep the subsequent removal order and duplicate elimination unchanged.
+
+#### Risks and boundaries
+
+Preserve unknown-ID exceptions, mixed pending and tracked handling, duplicates, and removal side effects.
+Do not reuse a pre-mutation snapshot for `grab/bulk`, which mutates pending releases after each grab.
+
+#### Verification
+
+- Measure bulk removal with many mixed IDs and large pending and tracked queues.
+- Compare duplicate, unknown, pending-only, tracked-only, and mixed request outcomes.
+- Confirm removal order and download-client side effects remain unchanged.
+
+#### Missing publication evidence
+
+- Benchmark representative bulk-removal requests.
+- Search Sonarr issues and pull requests for queue lookup or bulk-action work.
+- Identify focused controller coverage for mixed queue IDs and error behavior.
+
+### ISSUE-2026-020 — history: download ID recovery repeatedly scans one snapshot
+
+Status: Hold — history-size benchmarks and focused result verification are pending.
+Delivery mode: Undecided.
+Location: Not published.
+Evidence class: Source-proven; performance impact is not measured.
+Internal priority: Medium.
+Confidence: High.
+Type: Performance — repeated membership and grouping scans.
+Publication target: Undecided.
+
+#### Summary
+
+Missing-download-ID recovery repeatedly scans the same history snapshot through list and lazy-enumerable membership checks.
+The path is used for new imports whose event does not already contain a download ID.
+
+#### Evidence
+
+- `src/NzbDrone.Core/History/HistoryService.cs:105-109` filters history with list-backed episode membership.
+- `HistoryService.cs:111-115` leaves processed download IDs lazy and calls `Contains` while scanning history.
+- `HistoryService.cs:121-138` filters remaining grabs again for each imported episode.
+- `HistoryService.cs:196-208` reaches this recovery path when `EpisodeImportedEvent.DownloadId` is empty.
+
+#### Shared change pressure
+
+Download ID recovery classifies one fixed history result by episode and processed download ID.
+
+#### Impact
+
+CPU and temporary lists can grow superlinearly with retained history for the same series and quality.
+Import latency and realistic history cardinality have not been measured.
+
+#### Proposed direction
+
+Use hash sets for membership and one lookup grouped by episode ID.
+Retain the current imported-episode iteration order when selecting the final download ID.
+
+#### Risks and boundaries
+
+Preserve first-match behavior, ambiguity handling, and every current `null` result.
+Do not add cross-event caching or change history query freshness in this optimization.
+
+#### Verification
+
+- Measure recovery time across increasing history sizes.
+- Compare resolved download IDs and all ambiguity and `null` outcomes.
+- Confirm event handlers continue to observe the same history state.
+
+#### Missing publication evidence
+
+- Benchmark the path with representative long-lived series history.
+- Identify focused history coverage for manual and API imports without a download ID.
+- Search upstream issues and pull requests for download ID recovery work.
+
+### ISSUE-2026-021 — XEM: every mapping scans the complete episode list
+
+Status: Hold — mapped-series benchmarks and upstream prior-art are pending.
+Delivery mode: Undecided.
+Location: Not published.
+Evidence class: Source-proven; performance impact is not measured.
+Internal priority: Low.
+Confidence: High.
+Type: Performance — repeated composite-key lookup.
+Publication target: Undecided.
+
+#### Summary
+
+XEM mapping resolves each TVDB season and episode pair through a full scan of the series episode list.
+The complete episode snapshot is already loaded before mapping begins.
+
+#### Evidence
+
+- `src/NzbDrone.Core/DataAugmentation/Xem/XemService.cs:40-48` fetches mappings and all series episodes.
+- `XemService.cs:58-62` calls `SingleOrDefault` over all episodes for every mapping.
+- `XemService.cs:83-90` performs extrapolation and one batch update after mapping.
+- `XemService.cs:235-255` reaches the path only for series with available XEM mapping.
+
+#### Shared change pressure
+
+Every mapping uses the same composite identity of TVDB season and episode number.
+
+#### Impact
+
+Mapping CPU grows with mapping count multiplied by episode count.
+The path is secondary and its cost relative to XEM I/O has not been measured.
+
+#### Proposed direction
+
+Build one dictionary keyed by `(SeasonNumber, EpisodeNumber)` before the mapping loop.
+Replace only the per-mapping lookup and preserve loop order.
+
+#### Risks and boundaries
+
+Preserve invalid-mapping handling, logs, extrapolation, and final episode update behavior.
+Do not cache mappings across refreshes or change XEM freshness.
+
+#### Verification
+
+- Measure mapped-series refresh time and the mapping phase separately.
+- Compare every scene-number and `UnverifiedSceneNumbering` field.
+- Confirm missing TVDB episodes retain the current skip and log behavior.
+
+#### Missing publication evidence
+
+- Benchmark a large XEM-mapped series and isolate CPU from network time.
+- Search Sonarr issues and pull requests for XEM refresh performance work.
+- Verify current mapping invariants against `upstream/develop`.
+
+### ISSUE-2026-022 — episode refresh: known IDs trigger individual database reads
+
+Status: Hold — query-count measurement and focused ordering verification are pending.
+Delivery mode: Undecided.
+Location: Not published.
+Evidence class: Source-proven; performance impact is not measured.
+Internal priority: Low.
+Confidence: High.
+Type: Performance — N+1 database lookup.
+Publication target: Undecided.
+
+#### Summary
+
+Post-refresh search keeps all recently changed episode IDs but reloads each episode through an individual database query.
+The episode service already exposes a batch method for the same ID set.
+
+#### Evidence
+
+- `src/NzbDrone.Core/Tv/EpisodeRefreshedService.cs:39-49` calls `GetEpisode` once for every cached ID.
+- `EpisodeRefreshedService.cs:67-98` builds and stores the complete ordered ID list.
+- `src/NzbDrone.Core/Tv/EpisodeService.cs:69-72` exposes `GetEpisodes(IEnumerable<int>)`.
+- The search command is created only after all episode reads finish.
+
+#### Shared change pressure
+
+The cached ID list is the sole input for loading, missing-file filtering, and search-command creation.
+
+#### Impact
+
+Database roundtrips grow linearly with recently added or renumbered episodes.
+Query latency and realistic batch sizes have not been measured.
+
+#### Proposed direction
+
+Load the IDs once through `GetEpisodes(IEnumerable<int>)` and index the result by ID.
+Reconstruct the result in the cached ID order before creating the search command.
+
+#### Risks and boundaries
+
+Preserve missing-file filtering, episode ordering, absent-ID behavior, and one final command.
+Do not parallelize episode searches or change command backpressure.
+
+#### Verification
+
+- Count database statements for a refresh containing multiple eligible episodes.
+- Compare command episode IDs, order, and missing-file exclusions.
+- Confirm an absent episode ID retains current failure or skip behavior.
+
+#### Missing publication evidence
+
+- Measure query count and duration for representative refresh batches.
+- Identify focused episode-refresh and post-scan coverage.
+- Search upstream issues and pull requests for this N+1 lookup.
+
+### ISSUE-2026-023 — archives: failed TGZ extraction leaves nested streams open
+
+Status: Hold — handle growth is source-proven; a failing extraction has not been reproduced.
+Delivery mode: Undecided.
+Location: Not published.
+Evidence class: Source-proven; runtime handle growth is not measured.
+Internal priority: Low.
+Confidence: High.
+Type: Resource lifecycle — missing failure-path disposal.
+Publication target: Undecided.
+
+#### Summary
+
+TGZ extraction manually closes its archive and streams only after successful extraction.
+An exception before those calls leaves the nested resources undisposed.
+
+#### Evidence
+
+- `src/NzbDrone.Common/ArchiveService.cs:107-113` opens the input, GZip, and TAR resources.
+- `ArchiveService.cs:113` can throw while extracting contents.
+- `ArchiveService.cs:114-117` closes the resources only on the success path.
+- `ArchiveService.cs:31-38` routes every non-ZIP archive through this method.
+- `src/NzbDrone.Core/Update/InstallUpdateService.cs:138-140` reaches archive extraction for update packages.
+
+#### Shared change pressure
+
+The archive service owns the complete lifetime of all three nested extraction resources.
+
+#### Impact
+
+Each failed extraction can retain file or compression resources until later cleanup.
+Repeated handle growth and user-visible impact have not been reproduced or measured.
+
+#### Proposed direction
+
+Use deterministic disposal or `try/finally` for all three resources.
+Dispose in reverse construction order while preserving the original exception.
+
+#### Risks and boundaries
+
+Confirm SharpZipLib ownership rules before relying on outer-resource disposal of inner streams.
+Preserve extraction, validation, destination, and exception behavior.
+
+#### Verification
+
+- Repeat extraction of a deliberately corrupted TGZ archive.
+- Observe process handle counts and confirm they remain stable.
+- Confirm the same exception reaches the caller and successful extraction remains unchanged.
+
+#### Missing publication evidence
+
+- Reproduce a failing TGZ extraction and record handle counts.
+- Search Sonarr issues and pull requests for archive disposal or update extraction failures.
+- Verify SharpZipLib disposal ownership from the pinned dependency source.
