@@ -978,10 +978,10 @@ Do not add a user setting, new activity page, client-side history store, or pers
 
 ### ISSUE-2026-024 — test runner: failed test processes are reported as success
 
-Status: Hold — a passing invocation with the pinned SDK and clean contribution branch are pending.
+Status: Hold — a clean contribution branch from current upstream remains pending.
 Delivery mode: Pull request.
 Location: Not published.
-Evidence class: Source-proven; non-zero propagation is observed after the fix.
+Evidence class: Source-proven and observed after the fix.
 Internal priority: High.
 Confidence: High.
 Type: Tooling correctness — masked process failure.
@@ -999,7 +999,8 @@ Callers cannot use the wrapper's status to distinguish passing and failing test 
 - Process exit statuses are non-negative, so the branch that propagates `EXIT_CODE` is unreachable.
 - `AGENTS.md:251-253` explicitly warns that the wrapper can report success after failed tests.
 - Current upstream `v5-develop` at `818ac70df13c84f0ef41d18e6c45d095b6ea22ae` retains the unreachable propagation branch.
-- Fork commit `c3a8fb47a` propagates the captured status; a real `dotnet test` SDK failure exited `155`.
+- With SDK `10.0.302`, an invalid test directory produced VSTest exit `1`, which fork commit `c3a8fb47a` propagated.
+- The normal Linux Unit wrapper run exited `0` after 5,776 passed and 75 skipped tests across its listed assemblies.
 - Invalid platform, test type, and run type retained exit codes `1`, `2`, and `3`.
 - Open and closed upstream searches found test-script relocation and path fixes but no exit-status fix or competing implementation.
 - Current GitHub test actions invoke `dotnet test` directly rather than this wrapper.
@@ -1032,7 +1033,6 @@ Direct callers that accidentally relied on the broken zero status will begin rec
 
 #### Missing publication evidence
 
-- Run a normal passing invocation with the pinned .NET SDK `10.0.302` and confirm exit `0`.
 - Prepare a clean contribution branch from current upstream `v5-develop`.
 
 ### ISSUE-2026-025 — test runner: hard-coded assembly list omits Sonarr.Http.Test
